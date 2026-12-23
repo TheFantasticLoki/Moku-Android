@@ -1,5 +1,6 @@
 package dev.moku.mobile.ui.reader
 
+import android.util.Log
 import dev.moku.mobile.ui.components.pressable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import dev.moku.mobile.R
 import dev.moku.mobile.backend.BackendPageImage
@@ -408,7 +410,10 @@ private fun PageImage(page: BackendPageImage, fit: Boolean, modifier: Modifier) 
     var attempt by remember(page.imageUrl) { mutableIntStateOf(0) }
     var state by remember(page.imageUrl) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     val request = remember(page.imageUrl, attempt) {
-        ImageRequest.Builder(context).data(page).setParameter("attempt", attempt, memoryCacheKey = null).build()
+        ImageRequest.Builder(context).data(page).setParameter("attempt", attempt, memoryCacheKey = null)
+            // A retry fetches the page again instead of decoding the same cached bytes.
+            .apply { if (attempt > 0) diskCachePolicy(CachePolicy.WRITE_ONLY) }
+            .build()
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         AsyncImage(
@@ -416,7 +421,10 @@ private fun PageImage(page: BackendPageImage, fit: Boolean, modifier: Modifier) 
             imageLoader = loader,
             contentDescription = "Page ${page.index + 1}",
             contentScale = if (fit) ContentScale.Fit else ContentScale.FillWidth,
-            onState = { state = it },
+            onState = {
+                state = it
+                if (it is AsyncImagePainter.State.Error) Log.w("PageReader", "page ${page.index + 1} didn't load: ${page.imageUrl}", it.result.throwable)
+            },
             modifier = if (fit) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
         )
         val placeholder = if (fit) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(520.dp)

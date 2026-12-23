@@ -41,6 +41,7 @@ import dev.moku.mobile.core.NotificationPermission
 import dev.moku.mobile.core.SyncNsd
 import dev.moku.mobile.ui.components.MokuToast
 import dev.moku.mobile.core.Core
+import dev.moku.mobile.core.ExtraImageDecoders
 import dev.moku.mobile.core.TsunaguCore
 import dev.moku.mobile.core.CoreHealth
 import dev.moku.mobile.ui.components.CoreUnavailableBanner
@@ -140,7 +141,7 @@ class MainActivity : ComponentActivity() {
             ImageLoader.Builder(this)
                 .respectCacheHeaders(false)
                 .crossfade(180)
-                .components { add(Core.ImageKeys) }
+                .components { add(Core.ImageKeys); add(ExtraImageDecoders()) }
                 .okHttpClient { OkHttpClient.Builder().addInterceptor(ServerAuthInterceptor).addInterceptor(Core.AuthInterceptor).addInterceptor(CoverHeaders).build() }
                 .diskCache { DiskCache.Builder().directory(cacheDir.resolve("image_cache")).maxSizeBytes(512L * 1024 * 1024).build() }
                 .build(),

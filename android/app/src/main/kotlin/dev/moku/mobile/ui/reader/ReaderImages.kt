@@ -1,6 +1,7 @@
 package dev.moku.mobile.ui.reader
 
 import android.content.Context
+import android.util.Log
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import coil.decode.DataSource
@@ -15,6 +16,9 @@ import coil.request.ImageRequest
 import coil.request.Options
 import dev.moku.mobile.backend.BackendPageImage
 import dev.moku.mobile.backend.fetch
+import dev.moku.mobile.core.ExtraImageDecoders
+import dev.moku.mobile.core.ImageFormats
+import dev.moku.mobile.core.NotAnImageException
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +37,7 @@ internal object ReaderImages {
             .components {
                 add(PageKeyer())
                 add(PageFetcher.Factory())
+                add(ExtraImageDecoders())
             }
             .memoryCache { MemoryCache.Builder(context.applicationContext).maxSizePercent(0.2).build() }
             .diskCache { DiskCache.Builder().directory(context.cacheDir.resolve("reader_pages")).maxSizeBytes(400L * 1024 * 1024).build() }
@@ -64,14 +69,30 @@ private class PageFetcher(
             return SourceResult(ImageSource(File(page.imageUrl).toOkioPath(), FileSystem.SYSTEM), null, DataSource.DISK)
         }
         val key = page.imageUrl
-        diskCache?.openSnapshot(key)?.let { snapshot ->
-            return SourceResult(ImageSource(snapshot.data, diskCache.fileSystem, key, snapshot), null, DataSource.DISK)
+        // Retry skips the cache, so a page that was cached bad can be fetched again.
+        val cache = diskCache
+        if (cache != null && options.diskCachePolicy.readEnabled) cache.openSnapshot(key)?.let { snapshot ->
+            // Builds before this check cached whatever came back, block pages included; those would fail forever.
+            val cachedText = runCatching {
+                cache.fileSystem.read(snapshot.data) { ImageFormats.isText(ImageFormats.head(this)) }
+            }.getOrDefault(true)
+            if (!cachedText) {
+                return SourceResult(ImageSource(snapshot.data, cache.fileSystem, key, snapshot), null, DataSource.DISK)
+            }
+            snapshot.close()
+            cache.remove(key)
         }
-        val bytes = page.fetch(network.appClient).use { response ->
+        val (bytes, type) = page.fetch(network.appClient).use { response ->
             val body = response.body
-            withContext(Dispatchers.IO) { body.bytes() }
+            withContext(Dispatchers.IO) { body.bytes() } to response.header("Content-Type")
         }
-        diskCache?.openEditor(key)?.let { editor ->
+        val head = bytes.copyOf(minOf(bytes.size, 64))
+        if (bytes.isEmpty() || ImageFormats.isText(head)) {
+            val what = if (bytes.isEmpty()) "an empty response" else "a page (${type ?: "no type"}): ${ImageFormats.preview(head)}"
+            Log.w("ReaderImages", "page ${page.index + 1} at ${page.imageUrl} isn't an image, got $what")
+            throw NotAnImageException("The source sent $what, not an image")
+        }
+        if (options.diskCachePolicy.writeEnabled) diskCache?.openEditor(key)?.let { editor ->
             try {
                 diskCache.fileSystem.write(editor.data) { write(bytes) }
                 editor.commitAndOpenSnapshot()?.let { snapshot ->

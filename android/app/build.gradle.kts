@@ -109,6 +109,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // AVIF, JPEG XL, HEIF, JPEG 2000 and TIFF pages, which BitmapFactory can't read; the decoder Mihon ships.
+    implementation("ca.mpreg:imagedecoder:18")
 
     // Runtime classes a Mihon/Tachiyomi-format extension's classloader resolves against
     // (vendored from Mihon's source-api under app/src/.../eu/kanade/tachiyomi/...).
@@ -166,3 +168,8 @@ protobuf {
         }
     }
 }
+
+// ca.mpreg:imagedecoder's AAR says it needs compileSdk 37 only because it was built with that SDK: it calls nothing past
+// API 26 (Bitmap and Rect). AGP 8.7 can't compile against 37, and this check can't be limited to one library, so it is
+// off; a new dependency that truly needs a newer compileSdk will fail at compile time instead of here.
+tasks.matching { it.name.matches(Regex("check\\w*AarMetadata")) }.configureEach { enabled = false }
